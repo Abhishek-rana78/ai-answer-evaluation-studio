@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Answer Evaluation & RLHF Benchmark Studio</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div>
+        <h1>AI Answer Evaluation &amp; RLHF Studio</h1>
+        <p class="subtitle">Pairwise Response Grading &bull; NLP Accuracy Metrics &bull; Position-Bias Detection</p>
+      </div>
+      <div class="header-actions">
+        <button id="batchRunBtn" class="btn btn-secondary">Run All 6 Benchmarks</button>
+        <button id="exportCsvBtn" class="btn btn-outline" disabled>Export CSV</button>
+        <button id="exportJsonBtn" class="btn btn-outline" disabled>Export JSON</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Benchmark Loader Bar -->
+    <section class="card control-bar">
+      <div class="control-group">
+        <label for="benchmarkSelect">Sample Evaluation Task:</label>
+        <select id="benchmarkSelect"></select>
+      </div>
+      <div class="control-buttons">
+        <button id="loadBenchmarkBtn" class="btn btn-secondary">Load Sample</button>
+        <button id="clearBtn" class="btn btn-ghost">Clear Fields</button>
+      </div>
+    </section>
+
+    <!-- Prompt & Ground-Truth Reference -->
+    <section class="grid-two">
+      <div class="card">
+        <label for="promptInput">User Prompt <span class="required">*</span></label>
+        <textarea id="promptInput" rows="4" placeholder="Enter the prompt given to both AI models..."></textarea>
+      </div>
+      <div class="card">
+        <label for="referenceInput">Ground-Truth Reference Answer <span class="hint">(Optional for accuracy scoring)</span></label>
+        <textarea id="referenceInput" rows="3" placeholder="Paste the verified gold-standard answer..."></textarea>
+        <label for="keyFactsInput" class="mt-sm">Required Key Facts / Keywords <span class="hint">(Comma-separated)</span></label>
+        <input type="text" id="keyFactsInput" placeholder="e.g., O(n log n), HashMap, setAutoCommit(false)" />
+      </div>
+    </section>
+
+    <!-- Side-by-Side Candidate Responses -->
+    <section class="grid-two">
+      <div class="card response-card border-a">
+        <div class="card-header-row">
+          <span class="badge badge-a">Response A</span>
+          <input type="text" id="modelAName" class="model-input" value="Model A (Candidate)" aria-label="Model A Name" />
+        </div>
+        <textarea id="responseAInput" rows="7" placeholder="Paste AI Response A here..."></textarea>
+      </div>
+
+      <div class="card response-card border-b">
+        <div class="card-header-row">
+          <span class="badge badge-b">Response B</span>
+          <input type="text" id="modelBName" class="model-input" value="Model B (Baseline)" aria-label="Model B Name" />
+        </div>
+        <textarea id="responseBInput" rows="7" placeholder="Paste AI Response B here..."></textarea>
+      </div>
+    </section>
+
+    <!-- Evaluation Controls & Optional Live Gemini Judge -->
+    <section class="card action-panel">
+      <div class="primary-actions">
+        <button id="evaluateBtn" class="btn btn-primary">Evaluate Responses</button>
+        <button id="swapOrderBtn" class="btn btn-secondary" title="Re-evaluate with A and B swapped to check position bias">
+          Swap A &amp; B Order (Bias Check)
+        </button>
+      </div>
+      <div class="api-box">
+        <label class="checkbox-label">
+          <input type="checkbox" id="useGeminiToggle" />
+          <span>Enable Live Gemini LLM-as-a-Judge</span>
+        </label>
+        <input type="password" id="geminiApiKey" placeholder="Optional Gemini API Key (AIza...)" disabled />
+      </div>
+    </section>
+
+    <!-- Results Dashboard -->
+    <section id="resultsSection" class="results-wrapper hidden">
+      <!-- Pairwise Verdict Banner -->
+      <div class="card verdict-card">
+        <div class="verdict-main">
+          <span id="verdictBadge" class="verdict-pill">PAIRWISE VERDICT</span>
+          <h2 id="verdictTitle">Response A Wins</h2>
+          <span id="verdictScale" class="scale-label">7-Point RLHF Scale: Response A is much better</span>
+        </div>
+        <div id="biasAlert" class="bias-box bias-pass">
+          Position-Bias Check: Not run yet
+        </div>
+      </div>
+
+      <!-- Side-by-Side Metric Scorecards -->
+      <div class="grid-two">
+        <div class="card">
+          <div class="scorecard-top">
+            <h3 id="scorecardATitle">Model A (Candidate)</h3>
+            <div class="composite-score score-a" id="compositeA">0%</div>
+          </div>
+          <div class="metric-grid">
+            <div class="metric-item"><span>Key-Fact Recall</span><strong id="recallA">0%</strong></div>
+            <div class="metric-item"><span>Cosine Similarity</span><strong id="cosineA">0%</strong></div>
+            <div class="metric-item"><span>ROUGE-L Overlap</span><strong id="rougeA">0%</strong></div>
+            <div class="metric-item"><span>Verbosity Ratio</span><strong id="verbosityA">1.00x</strong></div>
+          </div>
+          <div id="flagA" class="status-flag flag-ok">No Hallucination / Refusal Flags</div>
+          <div id="rubricBarsA" class="rubric-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="scorecard-top">
+            <h3 id="scorecardBTitle">Model B (Baseline)</h3>
+            <div class="composite-score score-b" id="compositeB">0%</div>
+          </div>
+          <div class="metric-grid">
+            <div class="metric-item"><span>Key-Fact Recall</span><strong id="recallB">0%</strong></div>
+            <div class="metric-item"><span>Cosine Similarity</span><strong id="cosineB">0%</strong></div>
+            <div class="metric-item"><span>ROUGE-L Overlap</span><strong id="rougeB">0%</strong></div>
+            <div class="metric-item"><span>Verbosity Ratio</span><strong id="verbosityB">1.00x</strong></div>
+          </div>
+          <div id="flagB" class="status-flag flag-ok">No Hallucination / Refusal Flags</div>
+          <div id="rubricBarsB" class="rubric-list"></div>
+        </div>
+      </div>
+
+      <!-- Chart & Evaluation Rationale -->
+      <div class="grid-chart">
+        <div class="card">
+          <h3>Multi-Metric Accuracy Comparison</h3>
+          <div class="chart-container">
+            <canvas id="comparisonChart"></canvas>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Automated Grading Rationale</h3>
+          <div id="rationaleText" class="rationale-box"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Batch Benchmark Summary Table -->
+    <section id="batchSection" class="card hidden">
+      <div class="scorecard-top">
+        <h3>Batch Benchmark Suite Summary (6 RLHF Tasks)</h3>
+        <span id="batchSummary" class="verdict-pill">0 / 6 Completed</span>
+      </div>
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>Task ID</th>
+              <th>Category</th>
+              <th>Model A Score</th>
+              <th>Model B Score</th>
+              <th>Verdict</th>
+              <th>Bias Check</th>
+            </tr>
+          </thead>
+          <tbody id="batchTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="benchmarks.js"></script>
+  <script src="evaluator.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
